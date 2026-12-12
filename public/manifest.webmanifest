@@ -1,0 +1,112 @@
+{
+  "name": "Foodizone - نظام إدارة مطاعم",
+  "short_name": "Foodizone",
+  "description": "نظام كاشير وإدارة مطاعم سحابي متكامل للمطاعم والمقاهي في السعودية",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f7f8fb",
+  "theme_color": "#48CB74",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/icons/icon-72x72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-96x96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-128x128.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-144x144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-152x152.png",
+      "sizes": "152x152",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-384x384.png",
+      "sizes": "384x384",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "productivity", "food"],
+  "screenshots": [
+    {
+      "src": "/screenshots/dashboard.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "لوحة التحكم الرئيسية"
+    },
+    {
+      "src": "/screenshots/pos.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "نقطة البيع"
+    },
+    {
+      "src": "/screenshots/kitchen.png",
+      "sizes": "720x1280",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "شاشة المطبخ"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "طلب جديد",
+      "short_name": "POS",
+      "description": "فتح نقطة البيع لطلب جديد",
+      "url": "/pos",
+      "icons": [{ "src": "/icons/pos-shortcut.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "المخزون",
+      "short_name": "Inventory",
+      "description": "إدارة المخزون والأصناف",
+      "url": "/inventory",
+      "icons": [{ "src": "/icons/inventory-shortcut.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "التقارير",
+      "short_name": "Analytics",
+      "description": "عرض التقارير والتحليلات",
+      "url": "/analytics",
+      "icons": [{ "src": "/icons/analytics-shortcut.png", "sizes": "192x192" }]
+    }
+  ],
+  "related_applications": [],
+  "prefer_related_applications": false
+}

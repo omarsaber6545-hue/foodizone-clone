@@ -1,0 +1,1333 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MANAGER
+  CASHIER
+  KITCHEN
+  WAITER
+  DELIVERY
+  ACCOUNTANT
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+  DELIVERY
+  ONLINE
+  WHATSAPP
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MEDEE
+  APPLE_PAY
+  STC_PAY
+  URPAY
+  TABBY
+  TAMARA
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  PARTIAL
+  REFUNDED
+  FAILED
+}
+
+enum InventoryUnit {
+  KG
+  G
+  L
+  ML
+  PCS
+  BOX
+  PACK
+}
+
+enum RecipeUnit {
+  KG
+  G
+  L
+  ML
+  PCS
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  SEATED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum BranchStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+}
+
+enum ZatcaInvoiceType {
+  STANDARD
+  SIMPLIFIED
+}
+
+enum ZatcaInvoiceStatus {
+  DRAFT
+  SIGNED
+  REPORTED
+  CLEARED
+  REJECTED
+}
+
+enum NotificationType {
+  ORDER_NEW
+  ORDER_READY
+  ORDER_DELIVERED
+  INVENTORY_LOW
+  RESERVATION_NEW
+  RESERVATION_REMINDER
+  PAYMENT_RECEIVED
+  SYSTEM_ALERT
+}
+
+// ============================================
+// CORE MODELS
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  phone         String?   @unique
+  passwordHash  String
+  name          String
+  avatar        String?
+  role          UserRole  @default(CASHIER)
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  branchId      String?
+  branch        Branch?   @relation(fields: [branchId], references: [id])
+
+  sessions      Session[]
+  createdOrders Order[]   @relation("OrderCreator")
+  assignedOrders Order[]  @relation("OrderAssignee")
+  inventoryLogs InventoryLog[] @relation("InventoryLogUser")
+  recipes       Recipe[]  @relation("RecipeCreator")
+  notifications Notification[]
+
+  @@index([branchId])
+  @@index([email])
+  @@index([phone])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  ipAddress String?
+  userAgent String?
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+model Branch {
+  id          String       @id @default(cuid())
+  name        String
+  nameEn      String?
+  code        String       @unique
+  address     String
+  city        String
+  phone       String
+  email       String?
+  timezone    String       @default("Asia/Riyadh")
+  currency    String       @default("SAR")
+  vatNumber   String?
+  vatRegistered Boolean   @default(true)
+  status      BranchStatus @default(ACTIVE)
+  isMain      Boolean      @default(false)
+  settings    Json         @default("{}")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  users       User[]
+  posDevices  PosDevice[]
+  tables      Table[]
+  categories  Category[]
+  products    Product[]
+  inventory   InventoryItem[]
+  recipes     Recipe[]
+  orders      Order[]
+  reservations Reservation[]
+  shifts      Shift[]
+  expenses    Expense[]
+  suppliers   Supplier[]
+
+  @@index([code])
+  @@index([status])
+}
+
+model PosDevice {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name        String
+  deviceId    String   @unique
+  isActive    Boolean  @default(true)
+  lastSeenAt  DateTime?
+  settings    Json     @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+
+  @@index([branchId])
+  @@index([deviceId])
+}
+
+// ============================================
+// MENU & PRODUCTS
+// ============================================
+
+model Category {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name        String
+  nameEn      String?
+  description String?
+  image       String?
+  displayOrder Int      @default(0)
+  isActive    Boolean  @default(true)
+  parentId    String?
+  parent      Category? @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products    Product[]
+
+  @@index([branchId])
+  @@index([parentId])
+  @@index([displayOrder])
+}
+
+model Product {
+  id              String   @id @default(cuid())
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id])
+  sku             String?
+  name            String
+  nameEn          String?
+  description     String?
+  descriptionEn   String?
+  image           String?
+  images          String[]
+  basePrice       Float
+  salePrice       Float?
+  costPrice       Float?
+  taxRate         Float    @default(0.15)
+  calories        Int?
+  allergens       String[]
+  dietaryTags     String[]
+  prepTimeMinutes Int      @default(0)
+  isActive        Boolean  @default(true)
+  isAvailable     Boolean  @default(true)
+  trackInventory  Boolean  @default(true)
+  minStockAlert   Float?
+  displayOrder    Int      @default(0)
+  posDisplayOrder Int      @default(0)
+  kitchenDisplayOrder Int  @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  variants        ProductVariant[]
+  modifiers       ProductModifier[]
+  recipe          Recipe?
+  orderItems      OrderItem[]
+  inventoryItems  InventoryItem[]
+
+  @@unique([branchId, sku])
+  @@index([branchId])
+  @@index([categoryId])
+  @@index([isActive, isAvailable])
+  @@index([displayOrder])
+}
+
+model ProductVariant {
+  id          String  @id @default(cuid())
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name        String
+  nameEn      String?
+  priceAdjust Float   @default(0)
+  isDefault   Boolean @default(false)
+  displayOrder Int    @default(0)
+  isActive    Boolean @default(true)
+
+  @@index([productId])
+}
+
+model ProductModifier {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name          String
+  nameEn        String?
+  type          String   // SINGLE, MULTIPLE
+  required      Boolean  @default(false)
+  minSelect     Int      @default(0)
+  maxSelect     Int      @default(1)
+  displayOrder  Int      @default(0)
+  isActive      Boolean  @default(true)
+
+  options       ModifierOption[]
+
+  @@index([productId])
+}
+
+model ModifierOption {
+  id              String          @id @default(cuid())
+  modifierId      String
+  modifier        ProductModifier @relation(fields: [modifierId], references: [id], onDelete: Cascade)
+  name            String
+  nameEn          String?
+  priceAdjust     Float           @default(0)
+  isDefault       Boolean         @default(false)
+  displayOrder    Int             @default(0)
+  isActive        Boolean         @default(true)
+
+  @@index([modifierId])
+}
+
+// ============================================
+// RECIPES & INVENTORY
+// ============================================
+
+model Recipe {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  productId     String   @unique
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdById   String
+  createdBy     User     @relation("RecipeCreator", fields: [createdById], references: [id])
+  yieldQuantity Float    @default(1)
+  yieldUnit     RecipeUnit @default(PCS)
+  instructions  String?
+  costPerServing Float   @default(0)
+  version       Int      @default(1)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  ingredients   RecipeIngredient[]
+
+  @@index([branchId])
+}
+
+model RecipeIngredient {
+  id            String     @id @default(cuid())
+  recipeId      String
+  recipe        Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantity      Float
+  unit          RecipeUnit
+  notes         String?
+  displayOrder  Int        @default(0)
+
+  @@index([recipeId])
+  @@index([inventoryItemId])
+}
+
+model InventoryItem {
+  id              String       @id @default(cuid())
+  branchId        String
+  branch          Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  productId       String?
+  product         Product?     @relation(fields: [productId], references: [id])
+  sku             String?
+  name            String
+  nameEn          String?
+  unit            InventoryUnit
+  currentStock    Float        @default(0)
+  minStock        Float        @default(0)
+  maxStock        Float?
+  reorderPoint    Float?
+  reorderQuantity Float?
+  costPerUnit     Float        @default(0)
+  averageCost     Float        @default(0)
+  lastCountedAt   DateTime?
+  supplierId      String?
+  supplier        Supplier?    @relation(fields: [supplierId], references: [id])
+  location        String?      // Shelf/location in storage
+  barcode         String?
+  isTracked       Boolean      @default(true)
+  isActive        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  recipeIngredients RecipeIngredient[]
+  logs            InventoryLog[]
+  purchaseItems   PurchaseOrderItem[]
+
+  @@unique([branchId, sku])
+  @@index([branchId])
+  @@index([productId])
+  @@index([supplierId])
+  @@index([currentStock, minStock])
+}
+
+model InventoryLog {
+  id              String   @id @default(cuid())
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  userId          String
+  user            User     @relation("InventoryLogUser", fields: [userId], references: [id])
+  type            String   // IN, OUT, ADJUSTMENT, WASTE, TRANSFER, COUNT
+  quantity        Float
+  previousStock   Float
+  newStock        Float
+  unitCost        Float?
+  totalCost       Float?
+  referenceId     String?  // Order ID, Purchase Order ID, etc.
+  referenceType   String?  // ORDER, PURCHASE, MANUAL, etc.
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  @@index([branchId])
+  @@index([inventoryItemId])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([referenceId, referenceType])
+}
+
+model Supplier {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name        String
+  contactName String?
+  phone       String?
+  email       String?
+  address     String?
+  taxNumber   String?
+  paymentTerms Int     @default(30) // days
+  isActive    Boolean  @default(true)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  inventoryItems InventoryItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([branchId])
+}
+
+model PurchaseOrder {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id])
+  poNumber    String
+  status      String   @default("DRAFT") // DRAFT, SENT, CONFIRMED, PARTIAL, RECEIVED, CANCELLED
+  orderDate   DateTime @default(now())
+  expectedDate DateTime?
+  receivedDate DateTime?
+  subtotal    Float    @default(0)
+  taxAmount   Float    @default(0)
+  discount    Float    @default(0)
+  total       Float    @default(0)
+  notes       String?
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items       PurchaseOrderItem[]
+
+  @@unique([branchId, poNumber])
+  @@index([branchId])
+  @@index([supplierId])
+  @@index([status])
+}
+
+model PurchaseOrderItem {
+  id                String   @id @default(cuid())
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  inventoryItemId   String
+  inventoryItem     InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantityOrdered   Float
+  quantityReceived  Float    @default(0)
+  unitCost          Float
+  totalCost         Float
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([purchaseOrderId])
+  @@index([inventoryItemId])
+}
+
+// ============================================
+// ORDERS & POS
+// ============================================
+
+model Table {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  number      String
+  name        String?
+  capacity    Int      @default(4)
+  shape       String   @default("RECTANGLE") // RECTANGLE, ROUND, SQUARE
+  x           Float    @default(0)
+  y           Float    @default(0)
+  width       Float    @default(100)
+  height      Float    @default(100)
+  status      String   @default("AVAILABLE") // AVAILABLE, OCCUPIED, RESERVED, BLOCKED
+  qrCode      String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+  reservations Reservation[]
+
+  @@unique([branchId, number])
+  @@index([branchId])
+  @@index([status])
+}
+
+model Order {
+  id              String       @id @default(cuid())
+  branchId        String
+  branch          Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orderNumber     String
+  posDeviceId     String?
+  posDevice       PosDevice?   @relation(fields: [posDeviceId], references: [id])
+  tableId         String?
+  table           Table?       @relation(fields: [tableId], references: [id])
+  customerId      String?
+  customer        Customer?    @relation(fields: [customerId], references: [id])
+  createdById     String
+  createdBy       User         @relation("OrderCreator", fields: [createdById], references: [id])
+  assigneeId      String?
+  assignee        User?        @relation("OrderAssignee", fields: [assigneeId], references: [id])
+  type            OrderType    @default(DINE_IN)
+  status          OrderStatus  @default(PENDING)
+  paymentStatus   PaymentStatus @default(PENDING)
+  subtotal        Float        @default(0)
+  discountAmount  Float        @default(0)
+  discountReason  String?
+  taxAmount       Float        @default(0)
+  serviceCharge   Float        @default(0)
+  deliveryFee     Float        @default(0)
+  total           Float        @default(0)
+  paidAmount      Float        @default(0)
+  changeAmount    Float        @default(0)
+  notes           String?
+  kitchenNotes    String?
+  source          String       @default("POS") // POS, ONLINE, WHATSAPP, PHONE
+  sourceOrderId   String?
+  estimatedReadyAt DateTime?
+  readyAt         DateTime?
+  deliveredAt     DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  items           OrderItem[]
+  payments        Payment[]
+  kitchenTickets  KitchenTicket[]
+  delivery        Delivery?
+  zatcaInvoice    ZatcaInvoice?
+
+  @@unique([branchId, orderNumber])
+  @@index([branchId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([createdById])
+  @@index([assigneeId])
+  @@index([customerId])
+  @@index([tableId])
+  @@index([createdAt])
+  @@index([type])
+}
+
+model OrderItem {
+  id              String   @id @default(cuid())
+  orderId         String
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product  @relation(fields: [productId], references: [id])
+  variantId       String?
+  variant         ProductVariant? @relation(fields: [variantId], references: [id])
+  name            String   // Snapshot at time of order
+  nameEn          String?
+  basePrice       Float
+  salePrice       Float?
+  quantity        Float
+  unit            String
+  subtotal        Float
+  taxRate         Float
+  taxAmount       Float
+  modifiers       Json     @default("[]")
+  notes           String?
+  kitchenStatus   String   @default("PENDING") // PENDING, PREPARING, READY, SERVED
+  preparedAt      DateTime?
+  servedAt        DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([kitchenStatus])
+}
+
+model Payment {
+  id              String       @id @default(cuid())
+  orderId         String
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method          PaymentMethod
+  amount          Float
+  reference       String?
+  cardLastFour    String?
+  cardBrand       String?
+  status          PaymentStatus @default(PAID)
+  processedAt     DateTime     @default(now())
+  createdAt       DateTime     @default(now())
+
+  @@index([orderId])
+  @@index([method])
+  @@index([status])
+}
+
+// ============================================
+// KITCHEN
+// ============================================
+
+model KitchenTicket {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ticketNumber  String
+  status        String   @default("NEW") // NEW, IN_PROGRESS, READY, SERVED, VOIDED
+  priority      Int      @default(0)
+  printedAt     DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  items         Json     @default("[]")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([orderId])
+  @@index([status])
+  @@index([priority])
+  @@index([createdAt])
+}
+
+model KitchenStation {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name        String
+  nameEn      String?
+  description String?
+  displayOrder Int     @default(0)
+  isActive    Boolean  @default(true)
+  printerId   String?
+  soundEnabled Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([branchId])
+}
+
+// ============================================
+// DELIVERY
+// ============================================
+
+model Delivery {
+  id              String   @id @default(cuid())
+  orderId         String   @unique
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driverId        String?
+  driver          User?    @relation(fields: [driverId], references: [id])
+  status          String   @default("ASSIGNED") // ASSIGNED, PICKED_UP, IN_TRANSIT, DELIVERED, FAILED, RETURNED
+  pickupAddress   String
+  deliveryAddress String
+  pickupLat       Float?
+  pickupLng       Float?
+  deliveryLat     Float?
+  deliveryLng     Float?
+  distanceKm      Float?
+  estimatedTime   Int?     // minutes
+  actualTime      Int?     // minutes
+  fee             Float    @default(0)
+  tip             Float    @default(0)
+  notes           String?
+  proofImage      String?
+  signatureImage  String?
+  assignedAt      DateTime?
+  pickedUpAt      DateTime?
+  deliveredAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tracking        DeliveryTracking[]
+
+  @@index([driverId])
+  @@index([status])
+  @@index([assignedAt])
+}
+
+model DeliveryTracking {
+  id          String   @id @default(cuid())
+  deliveryId  String
+  delivery    Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  lat         Float
+  lng         Float
+  accuracy    Float?
+  speed       Float?
+  heading     Float?
+  timestamp   DateTime @default(now())
+
+  @@index([deliveryId])
+  @@index([timestamp])
+}
+
+model DeliveryZone {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name        String
+  polygon     Json     // GeoJSON polygon
+  fee         Float    @default(0)
+  minOrder    Float?
+  maxDistance Float?   // km
+  estimatedTime Int    @default(30) // minutes
+  isActive    Boolean  @default(true)
+  displayOrder Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([branchId])
+  @@index([isActive])
+}
+
+// ============================================
+// WHATSAPP BOT
+// ============================================
+
+model WhatsAppSession {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  phoneNumber   String   @unique
+  businessName  String
+  accessToken   String
+  phoneNumberId String
+  webhookUrl    String?
+  verifyToken   String?
+  isActive      Boolean  @default(true)
+  settings      Json     @default("{}")
+  lastConnected DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  conversations WhatsAppConversation[]
+
+  @@index([branchId])
+}
+
+model WhatsAppConversation {
+  id              String   @id @default(cuid())
+  sessionId       String
+  session         WhatsAppSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  customerPhone   String
+  customerName    String?
+  customerId      String?
+  status          String   @default("ACTIVE") // ACTIVE, WAITING, CLOSED, BLOCKED
+  context         Json     @default("{}")
+  lastMessageAt   DateTime?
+  assignedAgentId String?
+  assignedAgent   User?    @relation(fields: [assignedAgentId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  messages        WhatsAppMessage[]
+  orders          Order[]
+
+  @@index([sessionId])
+  @@index([customerPhone])
+  @@index([status])
+  @@index([lastMessageAt])
+}
+
+model WhatsAppMessage {
+  id              String   @id @default(cuid())
+  conversationId  String
+  conversation    WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messageId       String   // WhatsApp message ID
+  direction       String   // INBOUND, OUTBOUND
+  type            String   // TEXT, IMAGE, DOCUMENT, AUDIO, VIDEO, LOCATION, CONTACT, BUTTON, LIST, TEMPLATE
+  content         String
+  mediaUrl        String?
+  mediaMimeType   String?
+  mediaSize       Int?
+  status          String   @default("SENT") // SENT, DELIVERED, READ, FAILED
+  errorMessage    String?
+  buttons         Json?
+  templateName    String?
+  templateParams  Json?
+  sentAt          DateTime?
+  deliveredAt     DateTime?
+  readAt          DateTime?
+  createdAt       DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([messageId])
+  @@index([direction])
+  @@index([createdAt])
+}
+
+model WhatsAppTemplate {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name          String
+  category      String   // MARKETING, UTILITY, AUTHENTICATION
+  language      String   @default("ar")
+  header        Json?
+  body          String
+  footer        String?
+  buttons       Json?
+  status        String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  whatsappId    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([branchId, name])
+  @@index([branchId])
+  @@index([status])
+}
+
+// ============================================
+// RESERVATIONS
+// ============================================
+
+model Reservation {
+  id              String            @id @default(cuid())
+  branchId        String
+  branch          Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  tableId         String?
+  table           Table?            @relation(fields: [tableId], references: [id])
+  customerId      String?
+  customer        Customer?         @relation(fields: [customerId], references: [id])
+  reservationNumber String          @unique
+  guestName       String
+  guestPhone      String
+  guestEmail      String?
+  partySize       Int
+  reservationDate DateTime
+  reservationTime String            // HH:mm format
+  durationMinutes Int               @default(90)
+  status          ReservationStatus @default(PENDING)
+  source          String            @default("WALK_IN") // WALK_IN, PHONE, ONLINE, WHATSAPP
+  specialRequests String?
+  notes           String?
+  confirmedAt     DateTime?
+  seatedAt        DateTime?
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  reminderSent    Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([branchId, reservationNumber])
+  @@index([branchId])
+  @@index([status])
+  @@index([reservationDate])
+  @@index([tableId])
+  @@index([customerId])
+}
+
+// ============================================
+// CUSTOMERS & LOYALTY
+// ============================================
+
+model Customer {
+  id              String   @id @default(cuid())
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customerCode    String
+  name            String
+  nameEn          String?
+  phone           String?
+  email           String?
+  dateOfBirth     DateTime?
+  gender          String?  // MALE, FEMALE, OTHER
+  nationality     String?
+  idNumber        String?
+  address         String?
+  city            String?
+  preferences     Json     @default("{}")
+  allergies       String[]
+  dietaryRestrictions String[]
+  totalOrders     Int      @default(0)
+  totalSpent      Float    @default(0)
+  averageOrderValue Float  @default(0)
+  lastOrderAt     DateTime?
+  loyaltyPoints   Int      @default(0)
+  loyaltyTier     String   @default("BRONZE") // BRONZE, SILVER, GOLD, PLATINUM, DIAMOND
+  isActive        Boolean  @default(true)
+  marketingOptIn  Boolean  @default(false)
+  whatsappOptIn   Boolean  @default(false)
+  smsOptIn        Boolean  @default(false)
+  emailOptIn      Boolean  @default(false)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  orders          Order[]
+  reservations    Reservation[]
+  loyaltyTransactions LoyaltyTransaction[]
+
+  @@unique([branchId, customerCode])
+  @@index([branchId])
+  @@index([phone])
+  @@index([email])
+  @@index([loyaltyTier])
+  @@index([isActive])
+}
+
+model LoyaltyTransaction {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId       String?
+  type          String   // EARN, REDEEM, EXPIRE, ADJUST, BONUS
+  points        Int
+  balance       Int
+  description   String?
+  expiresAt     DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([branchId])
+  @@index([customerId])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+// ============================================
+// STAFF & SHIFTS
+// ============================================
+
+model Staff {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employeeCode  String
+  position      String
+  hireDate      DateTime
+  salary        Float?
+  salaryType    String   @default("MONTHLY") // MONTHLY, HOURLY, DAILY
+  bankAccount   String?
+  iban          String?
+  emergencyContact String?
+  emergencyPhone String?
+  documents     Json     @default("[]")
+  isActive      Boolean  @default(true)
+  terminatedAt  DateTime?
+  terminationReason String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shifts        Shift[]
+  attendances   Attendance[]
+  performance   StaffPerformance[]
+
+  @@unique([branchId, employeeCode])
+  @@index([branchId])
+  @@index([userId])
+  @@index([isActive])
+}
+
+model Shift {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  staffId       String
+  staff         Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  startTime     DateTime
+  endTime       DateTime?
+  breakMinutes  Int      @default(0)
+  status        String   @default("SCHEDULED") // SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  attendances   Attendance[]
+
+  @@index([branchId])
+  @@index([staffId])
+  @@index([startTime])
+  @@index([status])
+}
+
+model Attendance {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  staffId       String
+  staff         Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  shiftId       String?
+  shift         Shift?   @relation(fields: [shiftId], references: [id])
+  checkInAt     DateTime
+  checkOutAt    DateTime?
+  checkInLat    Float?
+  checkInLng    Float?
+  checkOutLat   Float?
+  checkOutLng   Float?
+  status        String   @default("PRESENT") // PRESENT, LATE, ABSENT, HALF_DAY
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([branchId])
+  @@index([staffId])
+  @@index([shiftId])
+  @@index([checkInAt])
+}
+
+model StaffPerformance {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  staffId       String
+  staff         Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  periodStart   DateTime
+  periodEnd     DateTime
+  ordersCount   Int      @default(0)
+  revenue       Float    @default(0)
+  avgOrderValue Float    @default(0)
+  tips          Float    @default(0)
+  rating        Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([branchId, staffId, periodStart, periodEnd])
+  @@index([branchId])
+  @@index([staffId])
+}
+
+// ============================================
+// ANALYTICS & REPORTS
+// ============================================
+
+model DailySummary {
+  id              String   @id @default(cuid())
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  date            DateTime @db.Date
+  totalOrders     Int      @default(0)
+  totalRevenue    Float    @default(0)
+  totalItems      Int      @default(0)
+  avgOrderValue   Float    @default(0)
+  dineInOrders    Int      @default(0)
+  dineInRevenue   Float    @default(0)
+  takeawayOrders  Int      @default(0)
+  takeawayRevenue Float    @default(0)
+  deliveryOrders  Int      @default(0)
+  deliveryRevenue Float    @default(0)
+  onlineOrders    Int      @default(0)
+  onlineRevenue   Float    @default(0)
+  cashPayments    Float    @default(0)
+  cardPayments    Float    @default(0)
+  digitalPayments Float    @default(0)
+  newCustomers    Int      @default(0)
+  returningCustomers Int   @default(0)
+  totalDiscounts  Float    @default(0)
+  totalRefunds    Float    @default(0)
+  totalTax        Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([branchId, date])
+  @@index([branchId])
+  @@index([date])
+}
+
+model HourlySummary {
+  id            String   @id @default(cuid())
+  branchId      String
+  branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  hour          Int
+  ordersCount   Int      @default(0)
+  revenue       Float    @default(0)
+  itemsCount    Int      @default(0)
+  avgOrderValue Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([branchId, date, hour])
+  @@index([branchId])
+  @@index([date])
+}
+
+model ProductSalesSummary {
+  id              String   @id @default(cuid())
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  date            DateTime @db.Date
+  quantitySold    Float    @default(0)
+  revenue         Float    @default(0)
+  ordersCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([branchId, productId, date])
+  @@index([branchId])
+  @@index([productId])
+  @@index([date])
+}
+
+model CategorySalesSummary {
+  id              String   @id @default(cuid())
+  branchId        String
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  categoryId      String
+  category        Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  date            DateTime @db.Date
+  quantitySold    Float    @default(0)
+  revenue         Float    @default(0)
+  ordersCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([branchId, categoryId, date])
+  @@index([branchId])
+  @@index([categoryId])
+  @@index([date])
+}
+
+// ============================================
+// EXPENSES
+// ============================================
+
+model Expense {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  category    String   // RENT, UTILITIES, SALARIES, MARKETING, MAINTENANCE, SUPPLIES, LICENSES, OTHER
+  subcategory String?
+  amount      Float
+  vatAmount   Float    @default(0)
+  description String?
+  receiptUrl  String?
+  expenseDate DateTime
+  paidById    String?
+  paidBy      User?    @relation(fields: [paidById], references: [id])
+  status      String   @default("PAID") // PAID, PENDING, CANCELLED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([branchId])
+  @@index([category])
+  @@index([expenseDate])
+  @@index([status])
+}
+
+model ExpenseCategory {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name        String
+  nameEn      String?
+  code        String
+  parentId    String?
+  parent      ExpenseCategory? @relation("ExpenseCategoryHierarchy", fields: [parentId], references: [id])
+  children    ExpenseCategory[] @relation("ExpenseCategoryHierarchy")
+  budget      Float?
+  isActive    Boolean  @default(true)
+  displayOrder Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([branchId, code])
+  @@index([branchId])
+  @@index([parentId])
+}
+
+// ============================================
+// ZATCA / E-INVOICING
+// ============================================
+
+model ZatcaInvoice {
+  id                    String            @id @default(cuid())
+  branchId              String
+  branch                Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orderId               String            @unique
+  order                 Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  invoiceNumber         String
+  invoiceType           ZatcaInvoiceType  @default(SIMPLIFIED)
+  status                ZatcaInvoiceStatus @default(DRAFT)
+  uuid                  String            @unique
+  hash                  String?
+  qrCode                String?
+  xmlContent            String?
+  signedXml             String?
+  clearanceXml          String?
+  piih                  String?           // Previous Invoice Hash
+  icv                   String?           // Invoice Counter Value
+  errorCode             String?
+  errorMessage          String?
+  submittedAt           DateTime?
+  clearedAt             DateTime?
+  rejectedAt            DateTime?
+  retryCount            Int               @default(0)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  @@unique([branchId, invoiceNumber])
+  @@index([branchId])
+  @@index([status])
+  @@index([uuid])
+  @@index([createdAt])
+}
+
+model ZatcaCertificate {
+  id              String   @id @default(cuid())
+  branchId        String   @unique
+  branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  csr             String
+  privateKey      String
+  certificate     String?
+  publicKey       String?
+  otp             String?
+  secret          String?
+  status          String   @default("PENDING") // PENDING, ACTIVE, EXPIRED, REVOKED
+  expiresAt       DateTime?
+  renewedAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([branchId])
+  @@index([status])
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id          String           @id @default(cuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        NotificationType
+  title       String
+  message     String
+  data        Json             @default("{}")
+  isRead      Boolean          @default(false)
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+  @@index([type])
+}
+
+// ============================================
+// SETTINGS & CONFIGURATION
+// ============================================
+
+model Setting {
+  id          String   @id @default(cuid())
+  branchId    String   @unique
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  key         String
+  value       Json
+  description String?
+  category    String   // GENERAL, POS, KITCHEN, INVENTORY, DELIVERY, WHATSAPP, RESERVATIONS, LOYALTY, ZATCA, APPEARANCE, NOTIFICATIONS
+  isPublic    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([branchId, key])
+  @@index([branchId])
+  @@index([category])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  branchId    String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  action      String
+  entityType  String
+  entityId    String
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([branchId])
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

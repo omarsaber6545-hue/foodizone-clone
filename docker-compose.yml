@@ -1,0 +1,94 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: foodizone-postgres
+    environment:
+      POSTGRES_USER: foodizone
+      POSTGRES_PASSWORD: foodizone_secure_password
+      POSTGRES_DB: foodizone
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./prisma/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foodizone -d foodizone"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodizone-network
+
+  # Redis for caching and sessions
+  redis:
+    image: redis:7-alpine
+    container_name: foodizone-redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foodizone-network
+
+  # Foodizone Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    container_name: foodizone-app
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://foodizone:foodizone_secure_password@postgres:5432/foodizone?schema=public
+      - REDIS_URL=redis://redis:6379
+      - NEXTAUTH_URL=http://localhost:3000
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
+      - JWT_SECRET=${JWT_SECRET}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - foodizone-network
+    restart: unless-stopped
+
+  # Prisma Studio (Development only)
+  prisma-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: deps
+    container_name: foodizone-prisma-studio
+    command: pnpm prisma studio --hostname 0.0.0.0 --port 5555
+    ports:
+      - "5555:5555"
+    environment:
+      - DATABASE_URL=postgresql://foodizone:foodizone_secure_password@postgres:5432/foodizone?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - foodizone-network
+    profiles:
+      - dev
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  foodizone-network:
+    driver: bridge
